@@ -1,32 +1,356 @@
-const money = n => new Intl.NumberFormat('en-US', {style:'currency', currency:'USD'}).format(n);
-const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
-const cat = id => CATEGORIES.find(c => c.id === id);
-const account = id => ACCOUNTS.find(a => a.id === id);
-const monthName = m => { const [y,n] = m.split('-'); return `${['January','February','March','April','May','June','July','August','September','October','November','December'][Number(n)-1] || n} ${y}`; };
-const sorted = list => [...list].sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
-const sums = list => { const income = list.filter(t=>t.type==='income').reduce((s,t)=>s+t.amount,0), expense = list.filter(t=>t.type==='expense').reduce((s,t)=>s+t.amount,0); return {income, expense, net:income-expense}; };
-const option = (value,label,selected) => `<option value="${esc(value)}"${selected===value?' selected':''}>${esc(label)}</option>`;
-const months = () => [...new Set(TRANSACTIONS.map(t=>t.date.slice(0,7)))].sort().reverse();
-const hero = (eyebrow,title,description,action='') => `<section class="hero"><div><div class="eyebrow">${eyebrow}</div><h1>${title}</h1><p>${description}</p></div>${action}</section>`;
-const stats = (items) => `<div class="card-grid">${items.map(([label,value,note,kind,icon])=>`<div class="card"><div class="card-top"><span class="stat-label">${label}</span><span class="stat-icon ${kind}">${icon}</span></div><div class="stat-value">${money(value)}</div><p>${note}</p></div>`).join('')}</div>`;
-const table = list => `<div class="table-wrap"><table class="table"><thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Account</th><th class="amount">Amount</th></tr></thead><tbody>${sorted(list).map(t=>`<tr><td class="date">${esc(t.date)}</td><td class="description">${esc(t.description)}</td><td><a class="category-pill" href="#/category/${encodeURIComponent(t.category)}">${esc(cat(t.category)?.name || t.category)}</a></td><td>${esc(account(t.account)?.name || t.account)}</td><td class="amount ${t.type==='income'?'under':''}">${t.type==='income'?'+':'−'}${money(t.amount)}</td></tr>`).join('') || '<tr><td colspan="5">No transactions match the current filters.</td></tr>'}</tbody></table></div>`;
-function renderDashboard(month='2026-11') {
- const tx=TRANSACTIONS.filter(t=>t.date.startsWith(month)), total=sums(tx);
- const entries=CATEGORIES.filter(c=>c.type==='expense').map(c=>({c,amount:tx.filter(t=>t.category===c.id&&t.type==='expense').reduce((s,t)=>s+t.amount,0)})).filter(x=>x.amount>0).sort((a,b)=>b.amount-a.amount), max=Math.max(1,...entries.map(e=>e.amount));
- return `<div class="page">${hero('YOUR HOUSEHOLD OVERVIEW','HomeLedger Dashboard','Here’s where your household finances stand this month.',`<div class="month-chip"><span>◷</span> ${monthName(month)}</div>`)}<div class="section-heading"><div><div class="eyebrow">THE BIG PICTURE</div><h2>Monthly overview</h2></div><span class="subtle">${monthName(month)}</span></div>${stats([['Monthly Income',total.income,'Money coming in','income','↙'],['Monthly Expenses',total.expense,'Spending & savings','expense','↗'],['Net Balance',total.net,'Income minus expenses','net','◈']])}<div class="dashboard-grid"><section class="panel"><div class="panel-heading"><div><div class="eyebrow">WHERE IT GOES</div><h2>Spending by Category</h2><p>Your expenses for ${monthName(month)}</p></div><a href="#/budget" class="text-link">View budget ↗</a></div><div class="chart">${entries.map(({c,amount})=>`<div class="bar-row"><div class="bar-label"><a href="#/category/${c.id}">${c.name}</a></div><div class="bar-track"><div class="bar-fill" style="width:${amount/max*100}%"></div></div><div class="bar-value">${money(amount)}</div></div>`).join('') || '<p>No expenses this month.</p>'}</div></section><aside class="insight"><div class="eyebrow">A LITTLE PERSPECTIVE</div><div class="insight-icon">✳</div><h2>Make room for what matters.</h2><p>Small, consistent choices add up. Keep an eye on your budget and give every dollar a purpose.</p><a href="#/budget" class="btn light-btn">Explore your budget <span>→</span></a><div class="insight-bottom">HOME IS IN THE DETAILS <span>✦</span></div></aside></div><section class="section"><div class="section-heading"><div><div class="eyebrow">LATEST ACTIVITY</div><h2>Recent Transactions</h2></div><a href="#/transactions" class="text-link">View All Transactions →</a></div>${table(sorted(TRANSACTIONS).slice(0,8))}<div class="section-actions"><a class="btn" href="#/transactions">View All Transactions</a><a class="btn btn-primary" href="#/add">+ Add Transaction</a></div></section></div>`;
+const currencyFormatter = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD'
+});
+
+function dollars(value) {
+  return currencyFormatter.format(value);
 }
-function renderTransactions(filters={}) {
- const {query='',category='',account:acc='',month=''}=filters, q=query.trim().toLowerCase();
- const list=TRANSACTIONS.filter(t=>(!category||t.category===category)&&(!acc||t.account===acc)&&(!month||t.date.startsWith(month))&&(!q||[t.description,t.date,cat(t.category)?.name,account(t.account)?.name].join(' ').toLowerCase().includes(q))), v=sums(list);
- return `<div class="page">${hero('YOUR COMPLETE HISTORY','Transactions Ledger','Every income and expense, all in one place.', '<a class="btn btn-primary" href="#/add">+ Add Transaction</a>')}<section class="section"><div class="filter-controls"><input id="search" class="search-input" type="search" aria-label="Search transactions" placeholder="Search transactions..." value="${esc(query)}"><select id="filter-category" aria-label="Filter by category">${option('','All categories',category)}${CATEGORIES.map(c=>option(c.id,c.name,category)).join('')}</select><select id="filter-account" aria-label="Filter by account">${option('','All accounts',acc)}${ACCOUNTS.map(a=>option(a.id,a.name,acc)).join('')}</select><select id="filter-month" aria-label="Filter by month">${option('','All months',month)}${months().map(m=>option(m,monthName(m),month)).join('')}</select></div><p class="match-count">${list.length} transaction(s) match the current filters.</p>${stats([['Filtered Income',v.income,'Money coming in','income','↙'],['Filtered Expenses',v.expense,'Money going out','expense','↗'],['Filtered Net',v.net,'Income minus expenses','net','◈']])}</section><section class="section"><div class="section-heading"><div><div class="eyebrow">YOUR LEDGER</div><h2>Transactions</h2></div></div>${table(list)}</section></div>`;
+
+function safeText(value) {
+  return String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
 }
-function renderBudget(month='2026-11') {
- const rows=CATEGORIES.filter(c=>c.type==='expense').map(c=>{const budget=Number(BUDGETS[c.id]||0), actual=TRANSACTIONS.filter(t=>t.date.startsWith(month)&&t.category===c.id&&t.type==='expense').reduce((s,t)=>s+t.amount,0); return {c,budget,actual};});
- const budget=rows.reduce((s,r)=>s+r.budget,0), actual=rows.reduce((s,r)=>s+r.actual,0);
- const line=(name,b,a,total=false,id='')=>{const pct=b?Math.round(a/b*100):0, kind=a>b?'over':'under';return `<tr class="${total?'total-row':kind}"><td>${id?`<a href="#/category/${id}">${name}</a>`:name}</td><td>${money(b)}</td><td>${money(a)}</td><td class="${kind}">${money(b-a)}</td><td><div class="progress" role="progressbar" aria-label="${name} budget usage ${pct}%" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(pct,100)}"><div class="${kind}" style="width:${Math.min(pct,100)}%"></div></div><small>${pct}% used</small></td></tr>`;};
- return `<div class="page">${hero('PLAN WITH PURPOSE','Your monthly budget','A little planning goes a long way. See how your spending measures up.',`<select id="budget-month" aria-label="Budget month">${months().map(m=>option(m,monthName(m),month)).join('')}</select>`)}<section class="section">${stats([['Total Budget',budget,'Planned for the month','net','◈'],['Spent So Far',actual,'Across all categories','expense','↗'],['Remaining',budget-actual,'Available in your plan','income','↙']])}</section><section class="section"><div class="section-heading"><div><div class="eyebrow">YOUR SPENDING PLAN</div><h2>Budget by category</h2></div><span class="subtle">${monthName(month)}</span></div><div class="table-wrap"><table class="table budget-table"><thead><tr><th>Category</th><th>Monthly budget</th><th>Actual spending</th><th>Remaining</th><th>Progress</th></tr></thead><tbody>${rows.map(r=>line(r.c.name,r.budget,r.actual,false,r.c.id)).join('')}${line('Total',budget,actual,true)}</tbody></table></div></section></div>`;
+
+function categoryFor(id) {
+  return CATEGORIES.find((category) => category.id === id);
 }
-function renderAccounts(){const balances=ACCOUNTS.map(a=>({a,balance:a.openingBalance+TRANSACTIONS.filter(t=>t.account===a.id).reduce((s,t)=>s+(t.type==='income'?t.amount:-t.amount),0)}));return `<div class="page">${hero('ALL IN ONE PLACE','Your accounts','A clear view of where your money lives.')}<section class="section">${stats([['Total net worth',balances.reduce((s,x)=>s+x.balance,0),'Combined across all accounts','income','◈']])}</section><section class="section"><div class="section-heading"><div><div class="eyebrow">YOUR MONEY</div><h2>Account balances</h2></div></div><div class="account-grid">${balances.map(({a,balance})=>`<div class="card account-card"><span class="stat-icon net">◈</span><div class="eyebrow">${esc(a.type.replace('-',' '))}</div><h3>${esc(a.name)}</h3><div class="stat-value">${money(balance)}</div><p>Opening balance ${money(a.openingBalance)}</p></div>`).join('')}</div></section></div>`;}
-function renderAdd(){return `<div class="page">${hero('KEEP YOUR LEDGER CURRENT','Add a transaction','Capture the little details to see the bigger picture.')}<section class="section"><form id="add-form" class="form"><div class="form-field"><label for="date">Date</label><input id="date" name="date" type="date" value="2026-11-26" required></div><div class="form-field"><label for="description">Description</label><input id="description" name="description" placeholder="e.g. Weekly grocery run" required></div><div class="form-field"><label for="type">Type</label><select id="type" name="type"><option value="expense">Expense</option><option value="income">Income</option></select></div><div class="form-field"><label for="category">Category</label><select id="category" name="category">${CATEGORIES.map(c=>option(c.id,c.name,'')).join('')}</select></div><div class="form-field"><label for="account">Account</label><select id="account" name="account">${ACCOUNTS.map(a=>option(a.id,a.name,'')).join('')}</select></div><div class="form-field"><label for="amount">Amount ($)</label><input id="amount" name="amount" type="number" min="0.01" step="0.01" placeholder="0.00" required></div><button class="btn btn-primary" type="submit">Save Transaction</button></form></section></div>`;}
-function renderCategory(id){const c=cat(id);if(!c)return renderNotFound();const list=TRANSACTIONS.filter(t=>t.category===id);return `<div class="page">${hero('CATEGORY DETAILS',esc(c.name),esc(c.description))}${c.type==='expense'&&id in BUDGETS?`<section class="section">${stats([['Monthly Budget Limit',BUDGETS[id],'Your monthly spending plan','net','◈']])}</section>`:''}<section class="section"><div class="section-heading"><div><div class="eyebrow">YOUR LEDGER</div><h2>${esc(c.name)} transactions</h2></div></div>${table(list)}</section></div>`;}
-function renderNotFound(){return `<div class="not-found"><div class="eyebrow">404 · LOST YOUR WAY?</div><h1>Page not found</h1><p>The requested HomeLedger view could not be found.</p><a class="btn btn-primary" href="#/">Back to Dashboard</a></div>`;}
+
+function accountFor(id) {
+  return ACCOUNTS.find((account) => account.id === id);
+}
+
+function readableMonth(key) {
+  const [year, month] = key.split('-');
+  const names = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'
+  ];
+  return (names[Number(month) - 1] || month) + ' ' + year;
+}
+
+function availableMonths() {
+  return [...new Set(TRANSACTIONS.map((entry) => entry.date.slice(0, 7)))]
+    .sort()
+    .reverse();
+}
+
+function newestFirst(entries) {
+  return [...entries].sort((first, second) => {
+    return second.date.localeCompare(first.date) || second.id.localeCompare(first.id);
+  });
+}
+
+function summarize(entries) {
+  const result = { income: 0, expense: 0, net: 0 };
+  entries.forEach((entry) => {
+    result[entry.type] += entry.amount;
+  });
+  result.net = result.income - result.expense;
+  return result;
+}
+
+function selectOption(value, label, selected) {
+  const selection = selected === value ? ' selected' : '';
+  return `<option value="${safeText(value)}"${selection}>${safeText(label)}</option>`;
+}
+
+function pageIntro(label, title, description, action = '') {
+  return `
+    <section class="hero">
+      <div>
+        <div class="eyebrow">${label}</div>
+        <h1>${title}</h1>
+        <p>${description}</p>
+      </div>
+      ${action}
+    </section>`;
+}
+
+function sectionTitle(label, title, right = '') {
+  return `
+    <div class="section-heading">
+      <div>
+        <div class="eyebrow">${label}</div>
+        <h2>${title}</h2>
+      </div>
+      ${right}
+    </div>`;
+}
+
+function summaryCards(cards) {
+  const content = cards.map((card) => `
+    <div class="card">
+      <div class="card-top">
+        <span class="stat-label">${card.label}</span>
+        <span class="stat-icon ${card.kind}">${card.icon}</span>
+      </div>
+      <div class="stat-value">${dollars(card.value)}</div>
+      <p>${card.note}</p>
+    </div>`).join('');
+  return `<div class="card-grid">${content}</div>`;
+}
+
+function cashFlowCards(values, prefix) {
+  return summaryCards([
+    { label: prefix + ' Income', value: values.income, note: 'Money coming in', kind: 'income', icon: '↙' },
+    { label: prefix + ' Expenses', value: values.expense, note: prefix === 'Monthly' ? 'Spending & savings' : 'Money going out', kind: 'expense', icon: '↗' },
+    { label: prefix === 'Monthly' ? 'Net Balance' : 'Filtered Net', value: values.net, note: 'Income minus expenses', kind: 'net', icon: '◈' }
+  ]);
+}
+
+function transactionTable(entries) {
+  const rows = newestFirst(entries).map((entry) => {
+    const categoryName = categoryFor(entry.category)?.name || entry.category;
+    const accountName = accountFor(entry.account)?.name || entry.account;
+    const positive = entry.type === 'income';
+    return `
+      <tr>
+        <td class="date">${safeText(entry.date)}</td>
+        <td class="description">${safeText(entry.description)}</td>
+        <td><a class="category-pill" href="#/category/${encodeURIComponent(entry.category)}">${safeText(categoryName)}</a></td>
+        <td>${safeText(accountName)}</td>
+        <td class="amount ${positive ? 'under' : ''}">${positive ? '+' : '−'}${dollars(entry.amount)}</td>
+      </tr>`;
+  }).join('');
+  const empty = '<tr><td colspan="5">No transactions match the current filters.</td></tr>';
+  return `
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Account</th><th class="amount">Amount</th></tr></thead>
+        <tbody>${rows || empty}</tbody>
+      </table>
+    </div>`;
+}
+
+function spendingChart(entries, month) {
+  const totals = CATEGORIES.filter((category) => category.type === 'expense')
+    .map((category) => ({
+      category,
+      amount: entries.filter((entry) => entry.type === 'expense' && entry.category === category.id)
+        .reduce((sum, entry) => sum + entry.amount, 0)
+    }))
+    .filter((item) => item.amount > 0)
+    .sort((first, second) => second.amount - first.amount);
+  const maximum = Math.max(1, ...totals.map((item) => item.amount));
+  const bars = totals.map((item) => `
+    <div class="bar-row">
+      <div class="bar-label"><a href="#/category/${item.category.id}">${item.category.name}</a></div>
+      <div class="bar-track"><div class="bar-fill" style="width:${item.amount / maximum * 100}%"></div></div>
+      <div class="bar-value">${dollars(item.amount)}</div>
+    </div>`).join('');
+  return `
+    <section class="panel">
+      <div class="panel-heading">
+        <div>
+          <div class="eyebrow">WHERE IT GOES</div>
+          <h2>Spending by Category</h2>
+          <p>Your expenses for ${readableMonth(month)}</p>
+        </div>
+        <a href="#/budget" class="text-link">View budget ↗</a>
+      </div>
+      <div class="chart">${bars || '<p>No expenses this month.</p>'}</div>
+    </section>`;
+}
+
+function dashboardView() {
+  const month = '2026-11';
+  const label = readableMonth(month);
+  const monthEntries = TRANSACTIONS.filter ( (entry) => entry.date.startsWith(month));
+  const chip = `<div class="month-chip"><span>◷</span> ${label}</div>`;
+  const recentLink = '<a href="#/transactions" class="text-link">View All Transactions →</a>';
+  return `
+    <div class="page">
+      ${pageIntro('YOUR HOUSEHOLD OVERVIEW', 'HomeLedger Dashboard', 'Here’s where your household finances stand this month.', chip)}
+      ${sectionTitle('THE BIG PICTURE', 'Monthly overview', `<span class="subtle">${label}</span>`)}
+      ${cashFlowCards(summarize(monthEntries), 'Monthly')}
+      <div class="dashboard-grid">
+        ${spendingChart(monthEntries, month)}
+        <aside class="insight">
+          <div class="eyebrow">A LITTLE PERSPECTIVE</div>
+          <div class="insight-icon">✳</div>
+          <h2>Make room for what matters.</h2>
+          <p>Small, consistent choices add up. Keep an eye on your budget and give every dollar a purpose.</p>
+          <a href="#/budget" class="btn light-btn">Explore your budget <span>→</span></a>
+          <div class="insight-bottom">HOME IS IN THE DETAILS <span>✦</span></div>
+        </aside>
+      </div>
+      <section class="section">
+        ${sectionTitle('LATEST ACTIVITY', 'Recent Transactions', recentLink)}
+        ${transactionTable(newestFirst(TRANSACTIONS).slice(0, 8))}
+        <div class="section-actions">
+          <a class="btn" href="#/transactions">View All Transactions</a>
+          <a class="btn btn-primary" href="#/add">+ Add Transaction</a>
+        </div>
+      </section>
+    </div>`;
+}
+
+function matchingEntries(filters) {
+  const query = filters.query.trim().toLowerCase();
+  return TRANSACTIONS.filter((entry) => {
+    if (filters.category && entry.category !== filters.category) return false;
+    if (filters.account && entry.account !== filters.account) return false;
+    if (filters.month && !entry.date.startsWith(filters.month)) return false;
+    const searchText = [entry.description, entry.date, categoryFor(entry.category)?.name, accountFor(entry.account)?.name];
+    return !query || searchText.join(' ').toLowerCase().includes(query);
+  });
+}
+
+function ledgerView(filters) {
+  const entries = matchingEntries(filters);
+  const categories = CATEGORIES.map((item) => selectOption(item.id, item.name, filters.category)).join('');
+  const accounts = ACCOUNTS.map((item) => selectOption(item.id, item.name, filters.account)).join('');
+  const months = availableMonths().map((key) => selectOption(key, readableMonth(key), filters.month)).join('');
+  const addButton = '<a class="btn btn-primary" href="#/add">+ Add Transaction</a>';
+  return `
+    <div class="page">
+      ${pageIntro('YOUR COMPLETE HISTORY', 'Transactions Ledger', 'Every income and expense, all in one place.', addButton)}
+      <section class="section">
+        <div class="filter-controls">
+          <input id="search" class="search-input" type="search" aria-label="Search transactions" placeholder="Search transactions..." value="${safeText(filters.query)}">
+          <select id="filter-category" aria-label="Filter by category">${selectOption('', 'All categories', filters.category)}${categories}</select>
+          <select id="filter-account" aria-label="Filter by account">${selectOption('', 'All accounts', filters.account)}${accounts}</select>
+          <select id="filter-month" aria-label="Filter by month">${selectOption('', 'All months', filters.month)}${months}</select>
+        </div>
+        <p class="match-count">${entries.length} transaction(s) match the current filters.</p>
+        ${cashFlowCards(summarize(entries), 'Filtered')}
+      </section>
+      <section class="section">
+        ${sectionTitle('YOUR LEDGER', 'Transactions')}
+        ${transactionTable(entries)}
+      </section>
+    </div>`;
+}
+
+function budgetLine(label, limit, spent, categoryId = '') {
+  const percent = limit ? Math.round(spent / limit * 100) : 0;
+  const state = spent > limit ? 'over' : 'under';
+  const rowClass = categoryId ? state : 'total-row';
+  const title = categoryId ? `<a href="#/category/${categoryId}">${label}</a>` : label;
+  return `
+    <tr class="${rowClass}">
+      <td>${title}</td>
+      <td>${dollars(limit)}</td>
+      <td>${dollars(spent)}</td>
+      <td class="${state}">${dollars(limit - spent)}</td>
+      <td>
+        <div class="progress" role="progressbar" aria-label="${label} budget usage ${percent}%" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(percent, 100)}">
+          <div class="${state}" style="width:${Math.min(percent, 100)}%"></div>
+        </div>
+        <small>${percent}% used</small>
+      </td>
+    </tr>`;
+}
+
+function budgetView(month) {
+  const rows = CATEGORIES.filter((category) => category.type === 'expense').map((category) => {
+    const limit = Number(BUDGETS[category.id] || 0);
+    const spent = TRANSACTIONS.filter((entry) => entry.date.startsWith(month) && entry.category === category.id && entry.type === 'expense')
+      .reduce((sum, entry) => sum + entry.amount, 0);
+    return { category, limit, spent };
+  });
+  const limit = rows.reduce((sum, row) => sum + row.limit, 0);
+  const spent = rows.reduce((sum, row) => sum + row.spent, 0);
+  const choices = availableMonths().map((key) => selectOption(key, readableMonth(key), month)).join('');
+  const selector = `<select id="budget-month" aria-label="Budget month">${choices}</select>`;
+  const cards = [
+    { label: 'Total Budget', value: limit, note: 'Planned for the month', kind: 'net', icon: '◈' },
+    { label: 'Spent So Far', value: spent, note: 'Across all categories', kind: 'expense', icon: '↗' },
+    { label: 'Remaining', value: limit - spent, note: 'Available in your plan', kind: 'income', icon: '↙' }
+  ];
+  const details = rows.map((row) => budgetLine(row.category.name, row.limit, row.spent, row.category.id)).join('');
+  return `
+    <div class="page">
+      ${pageIntro('PLAN WITH PURPOSE', 'Your monthly budget', 'A little planning goes a long way. See how your spending measures up.', selector)}
+      <section class="section">${summaryCards(cards)}</section>
+      <section class="section">
+        ${sectionTitle('YOUR SPENDING PLAN', 'Budget by category', `<span class="subtle">${safeText(readableMonth(month))}</span>`)}
+        <div class="table-wrap">
+          <table class="table budget-table">
+            <thead><tr><th>Category</th><th>Monthly budget</th><th>Actual spending</th><th>Remaining</th><th>Progress</th></tr></thead>
+            <tbody>${details}${budgetLine('Total', limit, spent)}</tbody>
+          </table>
+        </div>
+      </section>
+    </div>`;
+}
+
+function accountsView() {
+  const balances = ACCOUNTS.map((account) => {
+    const movement = TRANSACTIONS.filter((entry) => entry.account === account.id)
+      .reduce((sum, entry) => sum + (entry.type === 'income' ? entry.amount : -entry.amount), 0);
+    return { account, balance: account.openingBalance + movement };
+  });
+  const total = balances.reduce((sum, item) => sum + item.balance, 0);
+  const cards = balances.map(({ account, balance }) => `
+    <div class="card account-card">
+      <span class="stat-icon net">◈</span>
+      <div class="eyebrow">${safeText(account.type.replace('-', ' '))}</div>
+      <h3>${safeText(account.name)}</h3>
+      <div class="stat-value">${dollars(balance)}</div>
+      <p>Opening balance ${dollars(account.openingBalance)}</p>
+    </div>`).join('');
+  return `
+    <div class="page">
+      ${pageIntro('ALL IN ONE PLACE', 'Your accounts', 'A clear view of where your money lives.')}
+      <section class="section">${summaryCards([{ label: 'Total net worth', value: total, note: 'Combined across all accounts', kind: 'income', icon: '◈' }])}</section>
+      <section class="section">
+        ${sectionTitle('YOUR MONEY', 'Account balances')}
+        <div class="account-grid">${cards}</div>
+      </section>
+    </div>`;
+}
+
+function entryView() {
+  const categories = CATEGORIES.map((item) => selectOption(item.id, item.name, '')).join('');
+  const accounts = ACCOUNTS.map((item) => selectOption(item.id, item.name, '')).join('');
+  return `
+    <div class="page">
+      ${pageIntro('KEEP YOUR LEDGER CURRENT', 'Add a transaction', 'Capture the little details to see the bigger picture.')}
+      <section class="section">
+        <form id="add-form" class="form">
+          <div class="form-field"><label for="date">Date</label><input id="date" name="date" type="date" value="2026-11-26" required></div>
+          <div class="form-field"><label for="description">Description</label><input id="description" name="description" placeholder="e.g. Weekly grocery run" required></div>
+          <div class="form-field"><label for="type">Type</label><select id="type" name="type"><option value="expense">Expense</option><option value="income">Income</option></select></div>
+          <div class="form-field"><label for="category">Category</label><select id="category" name="category">${categories}</select></div>
+          <div class="form-field"><label for="account">Account</label><select id="account" name="account">${accounts}</select></div>
+          <div class="form-field"><label for="amount">Amount ($)</label><input id="amount" name="amount" type="number" min="0.01" step="0.01" placeholder="0.00" required></div>
+          <button class="btn btn-primary" type="submit">Save Transaction</button>
+        </form>
+      </section>
+    </div>`;
+}
+
+function categoryView(id) {
+  const category = categoryFor(id);
+  if (!category) return missingView();
+  let budget = '';
+  if (category.type === 'expense' && id in BUDGETS) {
+    budget = `<section class="section">${summaryCards([{ label: 'Monthly Budget Limit', value: BUDGETS[id], note: 'Your monthly spending plan', kind: 'net', icon: '◈' }])}</section>`;
+  }
+  const entries = TRANSACTIONS.filter((entry) => entry.category === id);
+  return `
+    <div class="page">
+      ${pageIntro('CATEGORY DETAILS', safeText(category.name), safeText(category.description))}
+      ${budget}
+      <section class="section">
+        ${sectionTitle('YOUR LEDGER', safeText(category.name) + ' transactions')}
+        ${transactionTable(entries)}
+      </section>
+    </div>`;
+}
+
+function missingView() {
+  return `
+    <div class="not-found">
+      <div class="eyebrow">404 · LOST YOUR WAY?</div>
+      <h1>Page not found</h1>
+      <p>The requested HomeLedger view could not be found.</p>
+      <a class="btn btn-primary" href="#/">Back to Dashboard</a>
+    </div>`;
+}

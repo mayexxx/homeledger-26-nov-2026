@@ -1,22 +1,129 @@
-const app = document.getElementById('app');
-let filters = {query:'',category:'',account:'',month:''};
-function render(){
- window.__shotReady=false;
- const parts=(location.hash.slice(1)||'/').split('/').filter(Boolean); let type=parts[0]||'dashboard';
- if ((type==='transactions'||type==='budget') && parts.length>2 || ['accounts','add'].includes(type)&&parts.length>1 || type==='category'&&parts.length!==2 || type==='dashboard'&&parts.length) type='not-found';
- if(type==='dashboard') app.innerHTML=renderDashboard();
- else if(type==='transactions'){if(parts[1]!==undefined) filters.month=parts[1]; app.innerHTML=renderTransactions(filters);}
- else if(type==='budget') app.innerHTML=renderBudget(parts[1]||'2026-11');
- else if(type==='accounts') app.innerHTML=renderAccounts();
- else if(type==='add') app.innerHTML=renderAdd();
- else if(type==='category') {try {app.innerHTML=renderCategory(decodeURIComponent(parts[1]).toLowerCase());} catch {app.innerHTML=renderNotFound();}}
- else app.innerHTML=renderNotFound();
- document.querySelectorAll('[data-route]').forEach(a=>{const active=a.dataset.route===type||(type==='category'&&a.dataset.route==='transactions');a.classList.toggle('active',active);if(active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
- const search=document.getElementById('search');
- if(search) search.addEventListener('input',()=>{const pos=search.selectionStart;filters.query=search.value;render();const next=document.getElementById('search');next.focus();next.setSelectionRange(pos,pos);});
- for(const [id,key] of [['filter-category','category'],['filter-account','account'],['filter-month','month']]){const el=document.getElementById(id);if(el)el.addEventListener('change',()=>{filters[key]=el.value;if(key==='month'&&parts[1]!==undefined){location.hash='#/transactions';}else render();});}
- const budgetMonth=document.getElementById('budget-month');if(budgetMonth)budgetMonth.addEventListener('change',()=>location.hash='#/budget/'+budgetMonth.value);
- const form=document.getElementById('add-form');if(form){const typeSelect=form.elements.type, categorySelect=form.elements.category;const syncCategories=()=>{const previous=categorySelect.value;categorySelect.innerHTML=CATEGORIES.filter(c=>c.type===typeSelect.value).map(c=>option(c.id,c.name,previous)).join('');};typeSelect.addEventListener('change',syncCategories);syncCategories();form.addEventListener('submit',e=>{e.preventDefault();const data=new FormData(form), description=String(data.get('description')).trim(), amount=Number(data.get('amount'));if(!description||!Number.isFinite(amount)||amount<=0)return;TRANSACTIONS.push({id:'tx-added-'+Date.now(),date:String(data.get('date')),description,category:String(data.get('category')),account:String(data.get('account')),type:String(data.get('type')),amount});filters={query:'',category:'',account:'',month:''};location.hash='#/transactions';});}
- window.__shotReady=true;
+const mount = document.getElementById('app');
+const ledgerFilters = { query: '', category: '', account: '', month: '' };
+
+function currentPage() {
+  const path = (location.hash.slice(1) || '/').split('/').filter(Boolean);
+  const name = path[0] || 'dashboard';
+  if ((name === 'transactions' || name === 'budget') && path.length <= 2) {
+    return { name, argument: path[1] };
+  }
+  if (['accounts', 'add'].includes(name) && path.length === 1) {
+    return { name };
+  }
+  if (name === 'category' && path.length === 2) {
+    try {
+      return { name, argument: decodeURIComponent(path[1]).toLowerCase() };
+    } catch {
+      return { name: 'missing' };
+    }
+  }
+  if (path.length === 0) return { name: 'dashboard' };
+  return { name: 'missing' };
 }
-window.addEventListener('hashchange',render);render();
+
+function markNavigation(page) {
+  document.querySelectorAll('[data-route]').forEach((link) => {
+    const selected = link.dataset.route === page.name ||
+      (page.name === 'category' && link.dataset.route === 'transactions');
+    link.classList.toggle('active', selected);
+    if (selected) {
+      link.setAttribute('aria-current', 'page');
+    } else {
+      link.removeAttribute('aria-current');
+    }
+  });
+}
+
+function attachLedgerFilters(page) {
+  const search = document.getElementById('search');
+  if (!search) return;
+  search.addEventListener('input', () => {
+    const caret = search.selectionStart;
+    ledgerFilters.query = search.value;
+    displayPage();
+    const replacement = document.getElementById('search');
+    replacement.focus();
+    replacement.setSelectionRange(caret, caret);
+  });
+  const controls = [
+    ['filter-category', 'category'],
+    ['filter-account', 'account'],
+    ['filter-month', 'month']
+  ];
+  controls.forEach(([id, property]) => {
+    const control = document.getElementById(id);
+    control.addEventListener('change', () => {
+      ledgerFilters[property] = control.value;
+      if (property === 'month' && page.argument !== undefined) {
+        location.hash = '#/transactions';
+      } else {
+        displayPage();
+      }
+    });
+  });
+}
+
+function attachEntryForm() {
+  const form = document.getElementById('add-form');
+  if (!form) return;
+  const typeControl = form.elements.type;
+  const categoryControl = form.elements.category;
+  function refreshCategories() {
+    const previous = categoryControl.value;
+    categoryControl.innerHTML = CATEGORIES
+      .filter((category) => category.type === typeControl.value)
+      .map((category) => selectOption(category.id, category.name, previous))
+      .join('');
+  }
+  typeControl.addEventListener('change', refreshCategories);
+  refreshCategories();
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const fields = new FormData(form);
+    const description = String(fields.get('description')).trim();
+    const amount = Number(fields.get('amount'));
+    if (!description || !Number.isFinite(amount) || amount <= 0) return;
+    TRANSACTIONS.push({
+      id: 'tx-added-' + Date.now(),
+      date: String(fields.get('date')),
+      description,
+      category: String(fields.get('category')),
+      account: String(fields.get('account')),
+      type: String(fields.get('type')),
+      amount
+    });
+    Object.assign(ledgerFilters, { query: '', category: '', account: '', month: '' });
+    location.hash = '#/transactions';
+  });
+}
+
+function displayPage() {
+  window.__shotReady = false;
+  const page = currentPage();
+  if (page.name === 'transactions' && page.argument !== undefined) {
+    ledgerFilters.month = page.argument;
+  }
+  const pages = {
+    dashboard: () => dashboardView(),
+    transactions: () => ledgerView(ledgerFilters),
+    budget: () => budgetView(page.argument || '2026-11'),
+    accounts: () => accountsView(),
+    add: () => entryView(),
+    category: () => categoryView(page.argument),
+    missing: () => missingView()
+  };
+  mount.innerHTML = pages[page.name]();
+  markNavigation(page);
+  attachLedgerFilters(page);
+  attachEntryForm();
+  const monthControl = document.getElementById('budget-month');
+  if (monthControl) {
+    monthControl.addEventListener('change', () => {
+      location.hash = '#/budget/' + monthControl.value;
+    });
+  }
+  window.__shotReady = true;
+}
+
+window.addEventListener('hashchange', displayPage);
+displayPage();
