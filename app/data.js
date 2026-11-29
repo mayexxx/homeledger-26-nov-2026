@@ -573,7 +573,7 @@ const TRANSACTIONS = [
   {
     id: "tx-202611-12",
     date: "2026-11-20",
-    description: "Website accessibility consulting invoice",
+    description: "Website accessibility audit invoice",
     category: "freelance",
     account: "checking",
     amount: 540.0,
